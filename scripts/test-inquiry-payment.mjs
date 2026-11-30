@@ -15,10 +15,21 @@ const row = (id, site) => ({
 });
 const state = {
   records: new Map([[1, row(1, "Noah's Arks")], [2, row(2, "Light House Academy")]]),
-  writes: [], refreshes: 0, closes: 0, fail: false, hooks: [], hookIndex: 0,
+  writes: [], queries: 0, refreshes: 0, closes: 0, fail: false, hooks: [], hookIndex: 0,
 };
 const db = {
   async query(sql, params) {
+    state.queries++;
+    if (sql.startsWith("UPDATE inquiries SET ") && sql.endsWith(" RETURNING id")) {
+      if (state.fail) throw Error("Simulated save failure");
+      const rec = state.records.get(params.at(-1));
+      if (!rec) return { rows: [] };
+      for (const match of sql.matchAll(/(\w+) = \$(\d+)/g)) {
+        rec[match[1]] = params[Number(match[2]) - 1];
+      }
+      state.writes.push({ batch: [...params] });
+      return { rows: [{ id: rec.id }] };
+    }
     if (sql.startsWith("SELECT site FROM inquiries")) {
       return { rows: state.records.has(params[0]) ? [state.records.get(params[0])] : [] };
     }
@@ -79,7 +90,7 @@ registerHooks({
     return next(url, context);
   },
 });
-const { saveInquiryPayment, updateInquiryField } = await import("../lib/actions.ts");
+const { saveInquiryPayment, updateInquiryField, saveInquiryDetails } = await import("../lib/actions.ts");
 const { InquiryDetailModal } = await import("../components/inquiry-detail-modal.tsx");
 
 assert.deepEqual(normalizeInquiryPayment(" 00aB123 ", "2024-02-29"), {
@@ -110,6 +121,36 @@ await saveInquiryPayment(1, null, null);
 assert.equal(state.records.get(1).payment_receipt_number, null);
 assert.equal(state.records.get(1).payment_date, null);
 
+// One statement for the entire dialog, with validation before any writes.
+let queries = state.queries;
+await saveInquiryDetails(1, {});
+assert.equal(state.queries, queries, "An unchanged save needs no database work");
+for (const changes of [
+  { flagged: true }, { site: "other" }, { tour_completed: true },
+  { enrolled: "false" }, { notes: true }, { start_date: "2026-02-30" },
+  { "notes = NULL; DELETE FROM inquiries --": "bad" },
+]) await assert.rejects(saveInquiryDetails(1, changes));
+await assert.rejects(saveInquiryDetails(1, { notes: "must not write" }, { receiptNumber: "ABC", paymentDate: null }));
+assert.equal(state.queries, queries, "Invalid input cannot touch the database");
+await assert.rejects(saveInquiryDetails(999, { notes: "missing" }), /not found/);
+queries = state.queries;
+await saveInquiryDetails(1, { notes: "edited", teacher_notified: true }, {
+  receiptNumber: "BATCH001", paymentDate: "2026-09-01",
+});
+assert.equal(state.queries - queries, 1, "All changes and receipt use one database statement");
+assert.equal(state.records.get(1).notes, "edited");
+assert.equal(state.records.get(1).teacher_notified, true);
+assert.equal(state.records.get(1).enrolled, false);
+assert.equal(state.records.get(1).payment_receipt_number, "BATCH001");
+state.fail = true;
+await assert.rejects(saveInquiryDetails(1, { notes: "must not persist" }, {
+  receiptNumber: "FAIL001", paymentDate: "2026-09-02",
+}), /failure/);
+assert.equal(state.records.get(1).notes, "edited");
+assert.equal(state.records.get(1).payment_receipt_number, "BATCH001");
+state.fail = false;
+await saveInquiryDetails(1, { notes: null, teacher_notified: false }, { receiptNumber: null, paymentDate: null });
+
 let inquiry;
 function render(id, reset = false) {
   if (reset) { state.hooks = []; inquiry = mapInquiryRow(state.records.get(id)); }
@@ -130,9 +171,15 @@ function save(tree) { return find(tree, n => n.type === "button" && n.props.chil
 
 for (const id of [1, 2]) {
   let tree = render(id, true);
+  queries = state.queries;
+  await save(tree);
+  assert.equal(state.queries, queries, "Unchanged dialog saves must not send field updates");
+  tree = render(id, true);
   input(tree, `receipt-${id}`).props.onChange({ target: { value: "PRESTART001" } });
   input(tree, `payment-date-${id}`).props.onChange({ target: { value: "2026-09-01" } });
+  queries = state.queries;
   await save(render(id));
+  assert.equal(state.queries - queries, 1, "Dialog sends only one atomic save");
   assert.equal(state.records.get(id).payment_receipt_number, "PRESTART001");
   assert.equal(state.records.get(id).payment_date, "2026-09-01");
   tree = render(id, true);
@@ -156,4 +203,4 @@ await save(render(1));
 assert.equal(state.closes, closes, "Failed receipt save must leave details open");
 assert.ok(find(render(1), n => n.props?.role === "alert").props.children.includes("failure"));
 assert.equal(state.records.get(1).payment_receipt_number, null);
-console.log("PASS: receipt validation, atomic save/edit/clear, persistence mapping, pre-start payments, both sites, detail form inputs/save/reopen, and visible save errors.");
+console.log("PASS: one-statement detail saves, changed fields only, no-op saves, field validation, atomic save errors, receipt save/edit/clear, persistence mapping, both sites, and dialog save/reopen.");

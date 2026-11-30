@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { X, MessageCircleHeart, AlertTriangle, Check, Flag, Hourglass } from "lucide-react";
 import {
-  updateInquiryField, markTourCompleted, resendThankYou, deleteInquiry, setFlag, saveInquiryPayment,
+  saveInquiryDetails, markTourCompleted, resendThankYou, deleteInquiry, setFlag,
 } from "@/lib/actions";
 import { REGISTRATION_TYPES, normalizeInquiryPayment, type Inquiry } from "@/lib/inquiries";
 
@@ -65,19 +65,23 @@ export function InquiryDetailModal({ inquiry, onClose }: { inquiry: Inquiry; onC
         const paymentChanged = payment.receiptNumber !== (inquiry.paymentReceiptNumber ?? null) ||
           payment.paymentDate !== (inquiry.paymentDate ?? null);
         setSaving(true);
-        await Promise.all([
-          updateInquiryField(inquiry.id, "enrolled", enrolled),
-          updateInquiryField(inquiry.id, "start_date", startDate || null),
-          updateInquiryField(inquiry.id, "registration_type", registrationType || null),
-          updateInquiryField(inquiry.id, "assigned_classroom", assignedClassroom || null),
-          updateInquiryField(inquiry.id, "paperwork_returned_date", paperworkReturned || null),
-          updateInquiryField(inquiry.id, "teacher_notified", teacherNotified),
-          updateInquiryField(inquiry.id, "registration_paid", registrationPaid),
-          updateInquiryField(inquiry.id, "notes", notes || null),
-          updateInquiryField(inquiry.id, "ccs_approved", ccsApproved),
-          ...(paymentChanged ? [saveInquiryPayment(inquiry.id, payment.receiptNumber, payment.paymentDate)] : []),
-        ]);
-        router.refresh();
+        const fields: [string, string | boolean | null, string | boolean | null][] = [
+          ["enrolled", enrolled, inquiry.enrolled],
+          ["start_date", startDate || null, inquiry.startDate ?? null],
+          ["registration_type", registrationType || null, inquiry.registrationType ?? null],
+          ["assigned_classroom", assignedClassroom || null, inquiry.assignedClassroom ?? null],
+          ["paperwork_returned_date", paperworkReturned || null, inquiry.paperworkReturnedDate ?? null],
+          ["teacher_notified", teacherNotified, inquiry.teacherNotified],
+          ["registration_paid", registrationPaid, inquiry.registrationPaid],
+          ["notes", notes || null, inquiry.notes ?? null],
+          ["ccs_approved", ccsApproved, inquiry.ccsApproved],
+        ];
+        const changes = Object.fromEntries(fields.filter(([, value, original]) => value !== original)
+          .map(([field, value]) => [field, value]));
+        if (Object.keys(changes).length || paymentChanged) {
+          await saveInquiryDetails(inquiry.id, changes, paymentChanged ? payment : undefined);
+          // The action revalidates this page and returns its fresh server data.
+        }
         onClose();
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save changes. Please try again.");

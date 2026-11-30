@@ -324,7 +324,7 @@ async function logInquiryAction(inquiryId: number, action: string, staffName: st
 }
 
 // Whitelisted simple-value columns editable from the dashboard table.
-// Note: "flagged"/"flag_reason" are NOT in these whitelists — flagging a
+// Note: "flagged"/"flag_reason" are NOT in these whitelists  flagging a
 // family requires a staff action-code, so it goes through setFlag() below
 // instead of the generic no-code field editor.
 const INQUIRY_TEXT_FIELDS = new Set([
@@ -339,6 +339,54 @@ const INQUIRY_BOOL_FIELDS = new Set([
   "registration_paid",
   "ccs_approved",
 ]);
+
+// Save the detail dialog in one request and one atomic database update.
+// Only changed fields are included so unrelated edits cannot overwrite them.
+export async function saveInquiryDetails(
+  inquiryId: number,
+  changes: Record<string, string | boolean | null>,
+  payment?: { receiptNumber: string | null; paymentDate: string | null }
+) {
+  if (!Number.isSafeInteger(inquiryId) || inquiryId <= 0) throw new Error("Invalid inquiry.");
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) throw new Error("Invalid changes.");
+  const values: (string | boolean | number | null)[] = [];
+  const assignments: string[] = [];
+  for (const [field, value] of Object.entries(changes)) {
+    if (INQUIRY_BOOL_FIELDS.has(field)) {
+      if (typeof value !== "boolean") throw new Error(`Invalid value for ${field}`);
+    } else if (INQUIRY_TEXT_FIELDS.has(field) || INQUIRY_DATE_FIELDS.has(field)) {
+      if (value !== null && typeof value !== "string") throw new Error(`Invalid value for ${field}`);
+      if (INQUIRY_DATE_FIELDS.has(field) && value) {
+        const date = new Date(`${value}T00:00:00Z`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value as string) ||
+            !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+          throw new Error(`Invalid date for ${field}`);
+        }
+      }
+    } else {
+      throw new Error(`Field not editable: ${field}`);
+    }
+    values.push(value === "" ? null : value);
+    // Column names come only from the fixed allowlists above.
+    assignments.push(`${field} = $${values.length}`);
+  }
+  if (payment !== undefined) {
+    if (!payment || typeof payment !== "object") throw new Error("Invalid payment receipt.");
+    const normalized = normalizeInquiryPayment(payment.receiptNumber, payment.paymentDate);
+    values.push(normalized.receiptNumber);
+    assignments.push(`payment_receipt_number = $${values.length}`);
+    values.push(normalized.paymentDate);
+    assignments.push(`payment_date = $${values.length}`);
+  }
+  if (!assignments.length) return;
+  values.push(inquiryId);
+  const result = await pool.query(
+    `UPDATE inquiries SET ${assignments.join(", ")}, updated_at = NOW() WHERE id = $${values.length} RETURNING id`,
+    values
+  );
+  if (!result.rows.length) throw new Error("Inquiry not found");
+  revalidatePath("/dashboard/waitlist");
+}
 
 export async function saveInquiryPayment(
   inquiryId: number,
