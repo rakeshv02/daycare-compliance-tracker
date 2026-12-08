@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   Heart, Search, Building2, Link2, Check, ShieldCheck,
   MessageCircleHeart, ClipboardList, Users, Flag, Hourglass,
@@ -43,22 +44,40 @@ export default function WaitlistTracker({
   inquiries: Inquiry[];
   sessionSite: SiteFilter;
 }) {
+  const router = useRouter();
   const [siteFilter, setSiteFilter] = useState<SiteFilter | "all">(sessionSite === "all" ? "all" : sessionSite);
   const [q, setQ] = useState("");
   const [detail, setDetail] = useState<Inquiry | null>(null);
-  const [detailVersion, setDetailVersion] = useState(0);
 
-  // When router.refresh() brings in updated inquiries, sync the open modal
-  // so it shows fresh data without the user having to close and reopen it.
+  // Refresh read-only details (tour, activity) without remounting the draft.
+  // Closing and reopening still initializes edits from the latest inquiry.
   useEffect(() => {
-    if (detail) {
-      const updated = inquiries.find(i => i.id === detail.id);
-      if (updated && updated !== detail) {
-        setDetail(updated);
-        setDetailVersion(v => v + 1);
-      }
-    }
+    setDetail(current => current
+      ? inquiries.find(i => i.id === current.id) ?? current
+      : null);
   }, [inquiries]);
+
+  // Periodically refresh while visible (and on return to the tab) so new iPad
+  // submissions appear on open staff screens without a manual reload.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    let lastRefreshAt = Date.now();
+    const refreshIfVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastRefreshAt < 3_000) return;
+      lastRefreshAt = now;
+      router.refresh();
+    };
+    const interval = window.setInterval(refreshIfVisible, 15_000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
+  }, [router]);
 
   const availableSites = sessionSite === "all"
     ? SITES
@@ -286,7 +305,7 @@ export default function WaitlistTracker({
 
       {detail && (
         <InquiryDetailModal
-          key={`${detail.id}-${detailVersion}`}
+          key={detail.id}
           inquiry={detail}
           onClose={() => setDetail(null)}
         />

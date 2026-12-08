@@ -27,6 +27,10 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 export function InquiryDetailModal({ inquiry, onClose }: { inquiry: Inquiry; onClose: () => void }) {
   const router = useRouter();
+  // Edits belong to this open session. Live props may change after a flag,
+  // tour, or unrelated refresh; compare against the same baseline that
+  // initialized the draft so untouched fields cannot undo concurrent updates.
+  const [openingInquiry] = useState(inquiry);
   const [enrolled, setEnrolled] = useState(inquiry.enrolled);
   const [startDate, setStartDate] = useState(inquiry.startDate ?? "");
   const [registrationType, setRegistrationType] = useState(inquiry.registrationType ?? "");
@@ -62,19 +66,19 @@ export function InquiryDetailModal({ inquiry, onClose }: { inquiry: Inquiry; onC
     setSaveError("");
     try {
         const payment = normalizeInquiryPayment(paymentReceiptNumber || null, paymentDate || null);
-        const paymentChanged = payment.receiptNumber !== (inquiry.paymentReceiptNumber ?? null) ||
-          payment.paymentDate !== (inquiry.paymentDate ?? null);
+        const paymentChanged = payment.receiptNumber !== (openingInquiry.paymentReceiptNumber ?? null) ||
+          payment.paymentDate !== (openingInquiry.paymentDate ?? null);
         setSaving(true);
         const fields: [string, string | boolean | null, string | boolean | null][] = [
-          ["enrolled", enrolled, inquiry.enrolled],
-          ["start_date", startDate || null, inquiry.startDate ?? null],
-          ["registration_type", registrationType || null, inquiry.registrationType ?? null],
-          ["assigned_classroom", assignedClassroom || null, inquiry.assignedClassroom ?? null],
-          ["paperwork_returned_date", paperworkReturned || null, inquiry.paperworkReturnedDate ?? null],
-          ["teacher_notified", teacherNotified, inquiry.teacherNotified],
-          ["registration_paid", registrationPaid, inquiry.registrationPaid],
-          ["notes", notes || null, inquiry.notes ?? null],
-          ["ccs_approved", ccsApproved, inquiry.ccsApproved],
+          ["enrolled", enrolled, openingInquiry.enrolled],
+          ["start_date", startDate || null, openingInquiry.startDate ?? null],
+          ["registration_type", registrationType || null, openingInquiry.registrationType ?? null],
+          ["assigned_classroom", assignedClassroom || null, openingInquiry.assignedClassroom ?? null],
+          ["paperwork_returned_date", paperworkReturned || null, openingInquiry.paperworkReturnedDate ?? null],
+          ["teacher_notified", teacherNotified, openingInquiry.teacherNotified],
+          ["registration_paid", registrationPaid, openingInquiry.registrationPaid],
+          ["notes", notes || null, openingInquiry.notes ?? null],
+          ["ccs_approved", ccsApproved, openingInquiry.ccsApproved],
         ];
         const changes = Object.fromEntries(fields.filter(([, value, original]) => value !== original)
           .map(([field, value]) => [field, value]));

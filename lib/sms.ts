@@ -6,6 +6,7 @@
 // Note: VoIP.ms limits SMS sent via the API to 100/day per account.
 
 const VOIPMS_API_URL = "https://voip.ms/api/v1/rest.php";
+const SMS_TIMEOUT_MS = 10_000;
 
 // VoIP.ms wants a plain 10-digit US/Canada number, no leading "1" or "+1".
 function normalizePhone(raw: string): string {
@@ -59,17 +60,35 @@ export async function sendSms(to: string, body: string): Promise<{ ok: true } | 
     message: body,
   });
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SMS_TIMEOUT_MS);
   try {
-    const res = await fetch(`${VOIPMS_API_URL}?${params.toString()}`, { method: "GET" });
+    // Keep the timeout active through response-body parsing, not just headers.
+    // Never retry automatically: VoIP.ms may have sent the text before aborting.
+    const res = await fetch(`${VOIPMS_API_URL}?${params.toString()}`, {
+      method: "GET",
+      signal: controller.signal,
+    });
     if (!res.ok) {
       return { ok: false, error: `VoIP.ms HTTP error ${res.status}` };
     }
-    const data = await res.json().catch(() => null);
+    const data = await res.json().catch((err) => {
+      if (controller.signal.aborted) throw err;
+      return null;
+    });
     if (!data || data.status !== "success") {
       return { ok: false, error: `VoIP.ms error: ${data?.status ?? "unknown response"}` };
     }
     return { ok: true };
   } catch (err) {
+    if (controller.signal.aborted) {
+      return {
+        ok: false,
+        error: "The text request timed out. Delivery is uncertain: the text may already have been sent. Check VoIP.ms before manually resending to avoid a duplicate. No automatic retry was made.",
+      };
+    }
     return { ok: false, error: err instanceof Error ? err.message : "Unknown error sending SMS." };
+  } finally {
+    clearTimeout(timeout);
   }
 }

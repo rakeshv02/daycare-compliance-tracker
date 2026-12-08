@@ -324,7 +324,7 @@ async function logInquiryAction(inquiryId: number, action: string, staffName: st
 }
 
 // Whitelisted simple-value columns editable from the dashboard table.
-// Note: "flagged"/"flag_reason" are NOT in these whitelists  flagging a
+// Note: "flagged"/"flag_reason" are NOT in these whitelists — flagging a
 // family requires a staff action-code, so it goes through setFlag() below
 // instead of the generic no-code field editor.
 const INQUIRY_TEXT_FIELDS = new Set([
@@ -480,7 +480,7 @@ export async function markTourCompleted(inquiryId: number, code: string) {
     inquiryId,
     "mark_tour_complete",
     staffName,
-    result.ok ? "Thank-you text sent" : `Thank-you text failed: ${result.error}`
+    result.ok ? "Thank-you text sent" : `Thank-you text not confirmed: ${result.error}`
   );
 
   revalidatePath("/dashboard/waitlist");
@@ -516,7 +516,7 @@ export async function resendThankYou(inquiryId: number, code: string) {
     inquiryId,
     "resend_thank_you",
     staffName,
-    result.ok ? "Thank-you text sent" : `Thank-you text failed: ${result.error}`
+    result.ok ? "Thank-you text sent" : `Thank-you text not confirmed: ${result.error}`
   );
 
   revalidatePath("/dashboard/waitlist");
