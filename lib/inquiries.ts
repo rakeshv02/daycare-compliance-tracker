@@ -171,6 +171,49 @@ export function normalizeInquiryPayment(receiptNumber: string | null, paymentDat
   return { receiptNumber: receipt, paymentDate: date };
 }
 
+// Calculate a child's age as of `asOf` (defaults to today when Details is checked).
+// Returns e.g. "Under 1 mo", "3 months", "2 yrs", or "2 yrs 3 mos", or null if invalid/future.
+export function formatChildAge(birthday: string | null | undefined, asOf: Date = new Date()): string | null {
+  if (!birthday) return null;
+  const trimmed = birthday.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+
+  const birthYear = Number(match[1]);
+  const birthMonth = Number(match[2]);
+  const birthDay = Number(match[3]);
+  const check = new Date(Date.UTC(birthYear, birthMonth - 1, birthDay));
+  if (
+    check.getUTCFullYear() !== birthYear ||
+    check.getUTCMonth() + 1 !== birthMonth ||
+    check.getUTCDate() !== birthDay
+  ) {
+    return null;
+  }
+
+  const asOfYear = asOf.getFullYear();
+  const asOfMonth = asOf.getMonth() + 1;
+  const asOfDay = asOf.getDate();
+
+  let totalMonths = (asOfYear - birthYear) * 12 + (asOfMonth - birthMonth);
+  if (asOfDay < birthDay) {
+    totalMonths -= 1;
+  }
+  if (totalMonths < 0) return null;
+
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+
+  if (years === 0) {
+    if (months === 0) return "Under 1 mo";
+    return `${months} ${months === 1 ? "month" : "months"}`;
+  }
+
+  const yearLabel = `${years} ${years === 1 ? "yr" : "yrs"}`;
+  if (months === 0) return yearLabel;
+  return `${yearLabel} ${months} ${months === 1 ? "mo" : "mos"}`;
+}
+
 // Same access-control shape used across lib/actions.ts for staff records.
 export function siteAllowed(site: string, sessionSite: SiteFilter | null) {
   if (!sessionSite) return false;

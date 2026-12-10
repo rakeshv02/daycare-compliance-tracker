@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { mapInquiryRow } from "../lib/inquiries.ts";
+import { mapInquiryRow, formatChildAge } from "../lib/inquiries.ts";
 
 let current;
 const effects = [];
@@ -281,4 +281,43 @@ assert.equal(state.prompts.length, 6);
   }
 }
 
-console.log("PASS: dirty enrollment/receipt survives refresh, auto-refresh polls/deduplicates/cleans up, changed-only saves, fresh reopen, flags, and separate tour completion at both sites.");
+// Child age formatting as of the checked date
+{
+  const checkedOn = new Date(2026, 11, 10); // 2026-12-10
+  assert.equal(formatChildAge("2026-11-20", checkedOn), "Under 1 mo");
+  assert.equal(formatChildAge("2026-11-10", checkedOn), "1 month");
+  assert.equal(formatChildAge("2026-09-10", checkedOn), "3 months");
+  assert.equal(formatChildAge("2026-09-11", checkedOn), "2 months");
+  assert.equal(formatChildAge("2025-12-10", checkedOn), "1 yr");
+  assert.equal(formatChildAge("2025-11-10", checkedOn), "1 yr 1 mo");
+  assert.equal(formatChildAge("2025-09-10", checkedOn), "1 yr 3 mos");
+  assert.equal(formatChildAge("2024-09-10", checkedOn), "2 yrs 3 mos");
+  assert.equal(formatChildAge("2024-12-10", checkedOn), "2 yrs");
+  assert.equal(formatChildAge("2027-01-01", checkedOn), null);
+  assert.equal(formatChildAge("2026-02-30", checkedOn), null);
+  assert.equal(formatChildAge(null, checkedOn), null);
+
+  // Verify the Details modal displays computed age for both children
+  const today = new Date();
+  const fmtDate = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const child1Dob = fmtDate(today.getFullYear(), today.getMonth() + 1 - 3 <= 0 ? today.getMonth() + 13 - 3 : today.getMonth() + 1 - 3, 1);
+  const child1DobYearAdjusted = today.getMonth() + 1 - 3 <= 0
+    ? fmtDate(today.getFullYear() - 1, today.getMonth() + 13 - 3, 1)
+    : child1Dob;
+  const child2Dob = fmtDate(today.getFullYear() - 2, today.getMonth() + 1, 1);
+  const familyWithKids = mapInquiryRow({
+    id: 99, site: "Noah's Arks", parent_first: "Age", parent_last: "Test", phone: "555",
+    created_at: "2026-01-01", tour_completed: false, enrolled: false,
+    teacher_notified: false, registration_paid: false, ccs_approved: false,
+    flagged: false,
+    child1_first: "Baby", child1_last: "One", child1_birthday: child1DobYearAdjusted,
+    child2_first: "Toddler", child2_last: "Two", child2_birthday: child2Dob,
+  });
+  const ageApp = harness([familyWithKids]);
+  const ageModal = ageApp.open();
+  const modalText = text(ageModal);
+  assert.ok(modalText.includes(formatChildAge(child1DobYearAdjusted, today)), "Child 1 age should render in Details");
+  assert.ok(modalText.includes(formatChildAge(child2Dob, today)), "Child 2 age should render in Details");
+}
+
+console.log("PASS: dirty enrollment/receipt survives refresh, auto-refresh polls/deduplicates/cleans up, child age renders for checked date, changed-only saves, fresh reopen, flags, and separate tour completion at both sites.");

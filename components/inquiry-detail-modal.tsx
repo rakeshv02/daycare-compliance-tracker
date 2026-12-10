@@ -6,7 +6,7 @@ import { X, MessageCircleHeart, AlertTriangle, Check, Flag, Hourglass } from "lu
 import {
   saveInquiryDetails, markTourCompleted, resendThankYou, deleteInquiry, setFlag,
 } from "@/lib/actions";
-import { REGISTRATION_TYPES, normalizeInquiryPayment, type Inquiry } from "@/lib/inquiries";
+import { REGISTRATION_TYPES, normalizeInquiryPayment, formatChildAge, type Inquiry } from "@/lib/inquiries";
 
 const inputClass = "w-full px-3 py-2 rounded-xl border border-[#E9E7DF] text-sm outline-none focus:border-[#1F4D47]";
 const labelClass = "text-xs font-semibold text-[#6B6B64] block mb-1";
@@ -247,22 +247,38 @@ export function InquiryDetailModal({ inquiry, onClose }: { inquiry: Inquiry; onC
         </div>
 
         {/* Child info (read-only, from the parent's submission) */}
-        <div className="space-y-1 mb-5 text-sm">
+        <div className="space-y-1.5 mb-5 text-sm">
           <p className="text-xs font-semibold text-[#6B6B64] uppercase tracking-wide mb-1">Child(ren)</p>
-          {inquiry.child1First && (
-            <p className="text-[#33332F]">
-              {inquiry.child1First} {inquiry.child1Last}
-              {inquiry.child1Birthday && ` · b. ${inquiry.child1Birthday}`}
-              {inquiry.child1DateNeeded && ` · needs care from ${inquiry.child1DateNeeded}`}
-            </p>
-          )}
-          {inquiry.child2First && (
-            <p className="text-[#33332F]">
-              {inquiry.child2First} {inquiry.child2Last}
-              {inquiry.child2Birthday && ` · b. ${inquiry.child2Birthday}`}
-              {inquiry.child2DateNeeded && ` · needs care from ${inquiry.child2DateNeeded}`}
-            </p>
-          )}
+          {inquiry.child1First && (() => {
+            const age = formatChildAge(inquiry.child1Birthday);
+            return (
+              <p className="text-[#33332F]">
+                {inquiry.child1First} {inquiry.child1Last}
+                {inquiry.child1Birthday && ` · b. ${inquiry.child1Birthday}`}
+                {age && (
+                  <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-[#EAF5F0] text-[#1F4D47]">
+                    {age}
+                  </span>
+                )}
+                {inquiry.child1DateNeeded && ` · needs care from ${inquiry.child1DateNeeded}`}
+              </p>
+            );
+          })()}
+          {inquiry.child2First && (() => {
+            const age = formatChildAge(inquiry.child2Birthday);
+            return (
+              <p className="text-[#33332F]">
+                {inquiry.child2First} {inquiry.child2Last}
+                {inquiry.child2Birthday && ` · b. ${inquiry.child2Birthday}`}
+                {age && (
+                  <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-[#EAF5F0] text-[#1F4D47]">
+                    {age}
+                  </span>
+                )}
+                {inquiry.child2DateNeeded && ` · needs care from ${inquiry.child2DateNeeded}`}
+              </p>
+            );
+          })()}
           {!inquiry.child1First && <p className="text-[#A0A09A]">No child details submitted.</p>}
         </div>
 
