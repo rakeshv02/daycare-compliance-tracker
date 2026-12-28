@@ -6,7 +6,7 @@
 // Note: VoIP.ms limits SMS sent via the API to 100/day per account.
 
 const VOIPMS_API_URL = "https://voip.ms/api/v1/rest.php";
-const SMS_TIMEOUT_MS = 10_000;
+const SMS_TIMEOUT_MS = 45_000; // VoIP.ms can confirm slowly after accepting a text.
 
 // VoIP.ms wants a plain 10-digit US/Canada number, no leading "1" or "+1".
 function normalizePhone(raw: string): string {

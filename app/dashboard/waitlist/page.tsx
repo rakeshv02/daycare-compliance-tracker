@@ -4,6 +4,8 @@ import WaitlistTracker from "@/components/waitlist-tracker";
 
 // Always fetch fresh data — never serve a cached page after an update.
 export const dynamic = "force-dynamic";
+// Let text-sending actions outlast the VoIP.ms wait in lib/sms.ts.
+export const maxDuration = 60;
 
 // No login required for this dashboard — intentionally open (see middleware.ts).
 // Sensitive actions (delete, send thank-you text) require a staff action-code

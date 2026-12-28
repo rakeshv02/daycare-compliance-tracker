@@ -74,12 +74,12 @@ function assertUncertain(result) {
 }
 
 for (const phase of ["headers", "body"]) {
-  test(`slow ${phase} abort after 10 seconds, report uncertainty and never retry`, async (t) => {
+  test(`slow ${phase} abort after 45 seconds, report uncertainty and never retry`, async (t) => {
     const slow = delayedFetch(t, phase);
     let settled = false;
     const pending = sendSms("2025550101", "Test").then(result => { settled = true; return result; });
     await Promise.resolve();
-    t.mock.timers.tick(9_999);
+    t.mock.timers.tick(44_999);
     await Promise.resolve();
     assert.equal(settled, false);
     t.mock.timers.tick(1);
@@ -123,7 +123,7 @@ for (const [action, auditName] of [
     for (let i = 0; i < 20; i++) await Promise.resolve();
     assert.equal(slow.fetchMock.mock.callCount(), 1);
     assert.equal(state.completed, true);
-    t.mock.timers.tick(10_000);
+    t.mock.timers.tick(45_000);
     const result = await pending;
     assertUncertain(result);
     assert.equal(state.completed, true);
