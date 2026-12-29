@@ -201,7 +201,7 @@ export function InquiryDetailModal({ inquiry, onClose }: { inquiry: Inquiry; onC
           <button onClick={onClose} className="text-[#A0A09A] hover:text-[#33332F]"><X size={18} /></button>
         </div>
         <p className="text-xs text-[#A0A09A] mb-3">
-          {inquiry.site} · {inquiry.phone}{inquiry.email ? ` · ${inquiry.email}` : ""}
+          Entry #{inquiry.id} · {inquiry.site} · {inquiry.phone}{inquiry.email ? ` · ${inquiry.email}` : ""}
         </p>
 
         {codeError && (

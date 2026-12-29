@@ -1,5 +1,6 @@
 "use server";
 
+import { sendInquiryCopy } from "./inquiry-email";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import pool from "./db";
@@ -273,7 +274,7 @@ export async function submitInquiry(siteSlug: string, data: InquirySubmission) {
     throw new Error("Please check the box confirming you've read the notice above.");
   }
 
-  const inserted = await pool.query(
+  const inserted = await pool.query<{ id: number }>(
     `INSERT INTO inquiries
        (site, parent_first, parent_last, phone, email,
         child1_first, child1_last, child1_birthday, child1_date_needed,
@@ -300,7 +301,9 @@ export async function submitInquiry(siteSlug: string, data: InquirySubmission) {
   if (!inserted.rows.length) throw new Error("The inquiry was not saved.");
   revalidatePath("/dashboard/waitlist");
   // The form requires this: an out-of-date page can get an empty reply with no error.
-  return { saved: true as const };
+  const number = inserted.rows[0].id;
+  await sendInquiryCopy(number, site, data);
+  return { saved: true as const, number };
 }
 
 // The waitlist dashboard (/dashboard/waitlist) has no login — see middleware.ts.

@@ -227,6 +227,7 @@ export default function WaitlistTracker({
                 >
                   <td className="px-4 py-3 text-xs text-[#A0A09A] whitespace-nowrap">
                     {new Date(inq.createdAt).toLocaleDateString()}
+                    <p className="font-semibold text-[#6B6B64]">#{inq.id}</p>
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-medium text-[#33332F] flex items-center gap-1.5">

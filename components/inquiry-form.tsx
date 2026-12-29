@@ -8,6 +8,27 @@ const inputClass =
   "w-full px-3 py-2.5 rounded-xl border border-[#E9E7DF] text-sm outline-none focus:border-[#1F4D47] bg-white";
 const labelClass = "text-xs font-semibold text-[#6B6B64] block mb-1";
 
+// Entries that could be neither saved nor emailed wait on this tablet.
+const UNSENT_KEY = "inquiry-unsent";
+const readUnsent = (): string[] => {
+  try { return JSON.parse(window.localStorage.getItem(UNSENT_KEY) ?? "[]"); } catch { return []; }
+};
+
+// True once the server has handed the details to the mail provider.
+async function emailBackup(body: string) {
+  try {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/inquiry-backup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(15_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 // True only when the server says it runs a different release than this page.
 // Offline or unclear answers count as current, so the form is never taken down.
 async function isOutdated() {
@@ -43,31 +64,34 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
 
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
+  const [outcome, setOutcome] = useState<"saved" | "emailed" | "held" | null>(null);
+  const done = outcome !== null;
+  const [savedNumber, setSavedNumber] = useState<number | null>(null);
   const [pending, startTransition] = useTransition();
 
-  // Shared tablet at the front desk — clear back to a blank form a few
-  // seconds after a submission so the next family doesn't need staff to reset it.
-  useEffect(() => {
-    if (!done) return;
-    const timer = setTimeout(() => {
-      setParentFirst("");
-      setParentLast("");
-      setPhone("");
-      setEmail("");
-      setChild1First("");
-      setChild1Last("");
-      setChild1Birthday("");
-      setChild1DateNeeded("");
-      setShowChild2(false);
-      setChild2First("");
-      setChild2Last("");
-      setChild2Birthday("");
-      setChild2DateNeeded("");
-      setDone(false);
-    }, 8000);
-    return () => clearTimeout(timer);
-  }, [done]);
+  // The number stays up until staff have seen it and tap Next family.
+  function nextFamily() {
+    setParentFirst("");
+    setParentLast("");
+    setPhone("");
+    setEmail("");
+    setChild1First("");
+    setChild1Last("");
+    setChild1Birthday("");
+    setChild1DateNeeded("");
+    setShowChild2(false);
+    setChild2First("");
+    setChild2Last("");
+    setChild2Birthday("");
+    setChild2DateNeeded("");
+    setSavedNumber(null);
+    setError("");
+    setOutcome(null);
+    // Pick up a newer release before the next family starts typing.
+    setTimeout(async () => {
+      if ((await isOutdated()) && blankRef.current) window.location.reload();
+    }, 0);
+  }
 
   // A tablet left open across an app update cannot submit. Check for a new
   // release every minute and on wake; reload only while nothing has been typed.
@@ -78,7 +102,18 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
   const blankRef = useRef(blank);
   blankRef.current = blank;
   useEffect(() => {
+    let sending = false;
+    async function sendUnsent() {
+      if (sending) return;
+      sending = true;
+      for (const body of readUnsent()) {
+        if (!(await emailBackup(body))) break;
+        window.localStorage.setItem(UNSENT_KEY, JSON.stringify(readUnsent().filter((b) => b !== body)));
+      }
+      sending = false;
+    }
     async function refreshIfOutdated() {
+      await sendUnsent();
       if (!blankRef.current || document.visibilityState !== "visible") return;
       if ((await isOutdated()) && blankRef.current) window.location.reload();
     }
@@ -86,55 +121,14 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
     const interval = window.setInterval(refreshIfOutdated, 60_000);
     document.addEventListener("visibilitychange", refreshIfOutdated);
     window.addEventListener("pageshow", refreshIfOutdated);
+    window.addEventListener("online", sendUnsent);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshIfOutdated);
       window.removeEventListener("pageshow", refreshIfOutdated);
+      window.removeEventListener("online", sendUnsent);
     };
   }, []);
-
-  // If a release lands while a parent is typing, their entries are carried
-  // across one reload. The copy stays in this tab only and is removed at once.
-  const draftKey = `inquiry-draft-${siteSlug}`;
-  const restored = useRef(false);
-  useEffect(() => {
-    try {
-      const saved = window.sessionStorage.getItem(draftKey);
-      if (!saved) return;
-      window.sessionStorage.removeItem(draftKey);
-      const d = JSON.parse(saved);
-      restored.current = true;
-      setParentFirst(d.parentFirst);
-      setParentLast(d.parentLast);
-      setPhone(d.phone);
-      setEmail(d.email);
-      setChild1First(d.child1First);
-      setChild1Last(d.child1Last);
-      setChild1Birthday(d.child1Birthday);
-      setChild1DateNeeded(d.child1DateNeeded);
-      setShowChild2(d.showChild2);
-      setChild2First(d.child2First);
-      setChild2Last(d.child2Last);
-      setChild2Birthday(d.child2Birthday);
-      setChild2DateNeeded(d.child2DateNeeded);
-      setError("The form was just updated. Your details are still here. Please check the box and press Submit again.");
-    } catch {}
-  }, []);
-
-  async function reloadIfOutdated() {
-    if (restored.current || !(await isOutdated())) return false;
-    try {
-      window.sessionStorage.setItem(draftKey, JSON.stringify({
-        parentFirst, parentLast, phone, email,
-        child1First, child1Last, child1Birthday, child1DateNeeded,
-        showChild2, child2First, child2Last, child2Birthday, child2DateNeeded,
-      }));
-    } catch {
-      return false; // Cannot keep the entries, so do not reload over them.
-    }
-    window.location.reload();
-    return true;
-  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -147,36 +141,49 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
       return;
     }
     setError("");
+    const details = {
+      parentFirst,
+      parentLast,
+      phone,
+      email,
+      child1First,
+      child1Last,
+      child1Birthday,
+      child1DateNeeded,
+      child2First: showChild2 ? child2First : "",
+      child2Last: showChild2 ? child2Last : "",
+      child2Birthday: showChild2 ? child2Birthday : "",
+      child2DateNeeded: showChild2 ? child2DateNeeded : "",
+    };
     startTransition(() => {
       void (async () => {
+        let number: number | null = null;
         try {
-          if (await reloadIfOutdated()) return;
-          const result = await submitInquiry(siteSlug, {
-            parentFirst,
-            parentLast,
-            phone,
-            email,
-            child1First,
-            child1Last,
-            child1Birthday,
-            child1DateNeeded,
-            child2First: showChild2 ? child2First : "",
-            child2Last: showChild2 ? child2Last : "",
-            child2Birthday: showChild2 ? child2Birthday : "",
-            child2DateNeeded: showChild2 ? child2DateNeeded : "",
-            agreedToTerms,
-          });
-          if (!result?.saved) {
-            setError("Your information was NOT confirmed as saved. Please hand this tablet to a staff member before closing or reloading this page.");
-            return;
+          const result = await Promise.race([
+            submitInquiry(siteSlug, { ...details, agreedToTerms }),
+            new Promise<undefined>((resolve) => AbortSignal.timeout(20_000).addEventListener("abort", () => resolve(undefined))),
+          ]);
+          if (result?.saved) number = result.number;
+        } catch {}
+
+        if (number !== null) {
+          setSavedNumber(number);
+          setOutcome("saved");
+        } else {
+          const body = JSON.stringify({ siteSlug, ...details });
+          if (await emailBackup(body)) {
+            setOutcome("emailed");
+          } else {
+            try {
+              window.localStorage.setItem(UNSENT_KEY, JSON.stringify([...readUnsent(), body]));
+              setOutcome("held");
+            } catch {
+              setError("We could not send your information. Please find a staff member or call us.");
+              return;
+            }
           }
-          setDone(true);
-          setAgreedToTerms(false);
-        } catch (err) {
-          setError(err instanceof Error && err.message.includes("check the box")
-            ? err.message
-            : "Something went wrong submitting the form. Please try again, or call us directly.");
         }
+        setAgreedToTerms(false);
       })();
     });
   }
@@ -189,12 +196,28 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
             <CheckCircle2 size={24} className="text-[#2F7A60]" />
           </div>
           <h2 className="font-semibold text-[#1F4D47] mb-2" style={{ fontFamily: "Fredoka" }}>
-            Thank you!
+            {outcome === "held" ? "Not sent yet" : "Thank you!"}
           </h2>
           <p className="text-sm text-[#6B6B64]">
-            We've got your information for {site}. A staff member will be with you shortly.
+            {outcome === "saved" && `We've got your information for ${site}. A staff member will be with you shortly.`}
+            {outcome === "emailed" && `We've sent your information to our staff at ${site} by email. A staff member will be with you shortly.`}
+            {outcome === "held" && "Your information is being held on this tablet and will be sent when it can connect. Please also tell a staff member or call us."}
           </p>
-          <p className="text-xs text-[#A0A09A] mt-4">This screen will reset automatically for the next family.</p>
+          {outcome === "saved" && (
+            <>
+              <p className="text-2xl font-semibold text-[#1F4D47] mt-4" style={{ fontFamily: "Fredoka" }}>
+                Saved: #{savedNumber}
+              </p>
+              <p className="text-xs text-[#A0A09A] mt-1">Please show this number to a staff member.</p>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={nextFamily}
+            className="mt-5 w-full bg-[#1F4D47] text-white text-sm font-medium py-2.5 rounded-xl hover:opacity-90 transition"
+          >
+            Next family
+          </button>
         </div>
       </div>
     );

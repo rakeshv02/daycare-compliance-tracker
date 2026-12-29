@@ -73,6 +73,7 @@ registerHooks({
     if (s === "./db") return virtual("export default globalThis.inquiryPaymentTest.db");
     if (s === "./auth") return virtual("export const authOptions={}");
     if (s === "./sms") return virtual("export function sendSms(){throw Error('SMS must not be sent')};export function thankYouMessage(){}");
+    if (s === "./inquiry-email") return virtual("export async function sendInquiryCopy(){}");
     if (s === "./staff-codes") return virtual("export function staffNameForCode(){}");
     if (s === "./attendance-matching") return virtual("export async function reconcileUnmatchedAttendance(){}");
     if (s === "@/lib/actions") return lib("actions");

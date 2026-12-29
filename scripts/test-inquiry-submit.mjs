@@ -10,14 +10,20 @@ let hooks = [], index = 0, reply, work;
 let effects = [], submits = 0, reloads = 0, serverVersion = "v1", offline = false, tick;
 const store = new Map();
 process.env.NEXT_PUBLIC_BUILD_ID = "v1";
-globalThis.fetch = async () => {
+let mailOk = true; const mails = []; const local = new Map();
+globalThis.fetch = async (url, init) => {
   if (offline) throw Error("offline");
+  if (String(url).endsWith("/api/inquiry-backup")) {
+    if (mailOk) mails.push(JSON.parse(init.body));
+    return { ok: mailOk };
+  }
   return { ok: true, json: async () => ({ version: serverVersion }) };
 };
 globalThis.document = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
 globalThis.window = {
   setInterval(fn) { tick = fn; return 1; }, clearInterval() {}, addEventListener() {}, removeEventListener() {},
   location: { reload() { reloads++; } },
+  localStorage: { getItem: k => local.get(k) ?? null, setItem: (k, v) => local.set(k, v) },
   sessionStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
 };
 globalThis.submitTest = {
@@ -27,7 +33,7 @@ globalThis.submitTest = {
     return [hooks[i], v => { hooks[i] = typeof v === "function" ? v(hooks[i]) : v; }];
   },
   useTransition: () => [false, fn => { work = fn(); }],
-  submit: async () => { submits++; return reply; },
+  submit: async () => { submits++; if (reply instanceof Error) throw reply; return reply; },
   useRef(value) { const i = index++; if (!(i in hooks)) hooks[i] = { current: value }; return hooks[i]; },
   useEffect(fn) { const i = index++; if (!(i in hooks)) { hooks[i] = true; effects.push(fn); } },
 };
@@ -61,12 +67,26 @@ async function submit(serverReply) {
   await work; await new Promise(r => setImmediate(r));
 }
 
-await submit(undefined); // what an out-of-date page receives
-assert.ok(!text().includes("Thank you!"), "Unconfirmed submission must not look successful");
-assert.ok(text().includes("NOT confirmed as saved"));
-assert.ok(text().includes("Fixture"), "Typed details stay on screen");
-await submit({ saved: true });
-assert.ok(text().includes("Thank you!"));
+const next = () => all(render()).find(n => n.type === "button").props.onClick();
+await submit({ saved: true, number: 99 });
+assert.ok(text().includes("Saved: #") && text().includes("99"));
+assert.equal(mails.length, 0, "A saved entry is emailed by the server, not the tablet");
+next();
+assert.ok(!text().includes("Thank you!") && !text().includes("Fixture"));
+
+for (const failure of [undefined, Error("database down")]) {
+  await submit(failure); // out-of-date page, or the save itself failed
+  assert.ok(text().includes("by email") && !text().includes("Saved: #"));
+  assert.equal(mails.at(-1).parentFirst, "Fixture");
+}
+assert.equal(mails.length, 2);
+
+mailOk = false;
+await submit(undefined);
+assert.ok(text().includes("Not sent yet") && !text().includes("Thank you!"));
+assert.equal(JSON.parse(local.get("inquiry-unsent")).length, 1);
+console.log("PASS: Saved number only after a confirmed save; otherwise emailed, or held on the tablet.");
+
 const settle = () => new Promise(r => setImmediate(r));
 const mount = async () => { hooks = []; effects = []; render(); effects.splice(0).forEach(fn => fn()); await settle(); };
 
@@ -76,16 +96,13 @@ serverVersion = "v2"; offline = true; await tick(); assert.equal(reloads, 0);
 offline = false; await tick(); assert.equal(reloads, 1);
 
 // A form being typed in is not reloaded by the timer.
-all(render()).find(n => n.type === "input").props.onChange({ target: { value: "Typing" } });
-render(); await tick(); assert.equal(reloads, 1);
-
-// Submit on an outdated page: nothing is sent, entries survive the reload.
-const before = submits;
-await submit({ saved: true });
-assert.equal(submits, before); assert.equal(reloads, 2); assert.equal(store.size, 1);
 await mount();
-assert.ok(text().includes("Fixture") && text().includes("just updated"));
-assert.equal(store.size, 0, "Parent details are not left on the shared tablet");
+all(render()).find(n => n.type === "input").props.onChange({ target: { value: "Typing" } });
+render(); const typedAt = reloads; await tick(); assert.equal(reloads, typedAt);
 
-console.log("PASS: reloads for new releases without losing typed entries.");
-console.log("PASS: Thank you appears only after a confirmed save; typed details are kept otherwise.");
+// The held entry is emailed once the connection works, then removed from the tablet.
+mailOk = true; await mount(); await settle();
+assert.equal(mails.length, 3);
+assert.deepEqual(JSON.parse(local.get("inquiry-unsent")), []);
+
+console.log("PASS: reloads for new releases; held entries are sent later and removed.");

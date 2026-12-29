@@ -83,6 +83,7 @@ registerHooks({
     if (s === "./pre-service") return libFile("pre-service");
     if (s === "./inquiries") return virtual("export function siteFromSlug(){};export function normalizeInquiryPayment(){}");
     if (s === "./sms") return virtual("export async function sendSms(){};export function thankYouMessage(){}");
+    if (s === "./inquiry-email") return virtual("export async function sendInquiryCopy(){}");
     if (s === "./staff-codes") return virtual("export function staffNameForCode(){}");
     if (s === "./attendance-matching") return virtual("export async function reconcileUnmatchedAttendance(){}");
     return next(s, context);
