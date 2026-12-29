@@ -8,6 +8,22 @@ const inputClass =
   "w-full px-3 py-2.5 rounded-xl border border-[#E9E7DF] text-sm outline-none focus:border-[#1F4D47] bg-white";
 const labelClass = "text-xs font-semibold text-[#6B6B64] block mb-1";
 
+// True only when the server says it runs a different release than this page.
+// Offline or unclear answers count as current, so the form is never taken down.
+async function isOutdated() {
+  try {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/version`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return false;
+    const { version } = await res.json();
+    return !!version && version !== process.env.NEXT_PUBLIC_BUILD_ID;
+  } catch {
+    return false;
+  }
+}
+
 export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string }) {
   const [parentFirst, setParentFirst] = useState("");
   const [parentLast, setParentLast] = useState("");
@@ -53,8 +69,8 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
     return () => clearTimeout(timer);
   }, [done]);
 
-  // A tablet left open across an app update cannot submit. While nothing has
-  // been typed, reload every few minutes (and on wake) to stay current.
+  // A tablet left open across an app update cannot submit. Check for a new
+  // release every minute and on wake; reload only while nothing has been typed.
   const blank = !done && !pending && !agreedToTerms && !showChild2 && ![
     parentFirst, parentLast, phone, email,
     child1First, child1Last, child1Birthday, child1DateNeeded,
@@ -62,21 +78,63 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
   const blankRef = useRef(blank);
   blankRef.current = blank;
   useEffect(() => {
-    async function refreshIfBlank() {
+    async function refreshIfOutdated() {
       if (!blankRef.current || document.visibilityState !== "visible") return;
-      try {
-        // Only reload if the server is reachable, so Wi-Fi drops keep the form up.
-        const res = await fetch(window.location.href, { cache: "no-store" });
-        if (res.ok && blankRef.current) window.location.reload();
-      } catch {}
+      if ((await isOutdated()) && blankRef.current) window.location.reload();
     }
-    const interval = window.setInterval(refreshIfBlank, 5 * 60_000);
-    document.addEventListener("visibilitychange", refreshIfBlank);
+    refreshIfOutdated();
+    const interval = window.setInterval(refreshIfOutdated, 60_000);
+    document.addEventListener("visibilitychange", refreshIfOutdated);
+    window.addEventListener("pageshow", refreshIfOutdated);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", refreshIfBlank);
+      document.removeEventListener("visibilitychange", refreshIfOutdated);
+      window.removeEventListener("pageshow", refreshIfOutdated);
     };
   }, []);
+
+  // If a release lands while a parent is typing, their entries are carried
+  // across one reload. The copy stays in this tab only and is removed at once.
+  const draftKey = `inquiry-draft-${siteSlug}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(draftKey);
+      if (!saved) return;
+      window.sessionStorage.removeItem(draftKey);
+      const d = JSON.parse(saved);
+      restored.current = true;
+      setParentFirst(d.parentFirst);
+      setParentLast(d.parentLast);
+      setPhone(d.phone);
+      setEmail(d.email);
+      setChild1First(d.child1First);
+      setChild1Last(d.child1Last);
+      setChild1Birthday(d.child1Birthday);
+      setChild1DateNeeded(d.child1DateNeeded);
+      setShowChild2(d.showChild2);
+      setChild2First(d.child2First);
+      setChild2Last(d.child2Last);
+      setChild2Birthday(d.child2Birthday);
+      setChild2DateNeeded(d.child2DateNeeded);
+      setError("The form was just updated. Your details are still here. Please check the box and press Submit again.");
+    } catch {}
+  }, []);
+
+  async function reloadIfOutdated() {
+    if (restored.current || !(await isOutdated())) return false;
+    try {
+      window.sessionStorage.setItem(draftKey, JSON.stringify({
+        parentFirst, parentLast, phone, email,
+        child1First, child1Last, child1Birthday, child1DateNeeded,
+        showChild2, child2First, child2Last, child2Birthday, child2DateNeeded,
+      }));
+    } catch {
+      return false; // Cannot keep the entries, so do not reload over them.
+    }
+    window.location.reload();
+    return true;
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -92,6 +150,7 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
     startTransition(() => {
       void (async () => {
         try {
+          if (await reloadIfOutdated()) return;
           const result = await submitInquiry(siteSlug, {
             parentFirst,
             parentLast,
