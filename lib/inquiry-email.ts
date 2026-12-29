@@ -31,7 +31,8 @@ export async function sendInquiryCopy(number: number | null, site: string, d: In
     const resend = new Resend(process.env.RESEND_API_KEY);
     const send = resend.emails.send({
       from: process.env.ALERT_FROM ?? "Blossoms Connect <onboarding@resend.dev>",
-      to: process.env.ALERT_EMAIL ?? "rakesh@thearks.com",
+      // The mail account can only deliver here until a sending domain is verified.
+      to: process.env.INQUIRY_EMAIL ?? "1201warbler@gmail.com",
       subject: number === null
         ? `ACTION NEEDED: parent inquiry may not be saved (${site})`
         : `Parent inquiry #${number} saved (${site})`,
