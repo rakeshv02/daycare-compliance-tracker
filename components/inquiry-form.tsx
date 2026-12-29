@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef } from "react";
 import { Heart, CheckCircle2, Plus, X } from "lucide-react";
 import { submitInquiry } from "@/lib/actions";
 
@@ -53,6 +53,31 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
     return () => clearTimeout(timer);
   }, [done]);
 
+  // A tablet left open across an app update cannot submit. While nothing has
+  // been typed, reload every few minutes (and on wake) to stay current.
+  const blank = !done && !pending && !agreedToTerms && !showChild2 && ![
+    parentFirst, parentLast, phone, email,
+    child1First, child1Last, child1Birthday, child1DateNeeded,
+  ].some(Boolean);
+  const blankRef = useRef(blank);
+  blankRef.current = blank;
+  useEffect(() => {
+    async function refreshIfBlank() {
+      if (!blankRef.current || document.visibilityState !== "visible") return;
+      try {
+        // Only reload if the server is reachable, so Wi-Fi drops keep the form up.
+        const res = await fetch(window.location.href, { cache: "no-store" });
+        if (res.ok && blankRef.current) window.location.reload();
+      } catch {}
+    }
+    const interval = window.setInterval(refreshIfBlank, 5 * 60_000);
+    document.addEventListener("visibilitychange", refreshIfBlank);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfBlank);
+    };
+  }, []);
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!parentFirst.trim() || !parentLast.trim() || !phone.trim()) {
@@ -67,7 +92,7 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
     startTransition(() => {
       void (async () => {
         try {
-          await submitInquiry(siteSlug, {
+          const result = await submitInquiry(siteSlug, {
             parentFirst,
             parentLast,
             phone,
@@ -82,6 +107,10 @@ export function InquiryForm({ site, siteSlug }: { site: string; siteSlug: string
             child2DateNeeded: showChild2 ? child2DateNeeded : "",
             agreedToTerms,
           });
+          if (!result?.saved) {
+            setError("Your information was NOT confirmed as saved. Please hand this tablet to a staff member before closing or reloading this page.");
+            return;
+          }
           setDone(true);
           setAgreedToTerms(false);
         } catch (err) {

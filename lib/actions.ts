@@ -273,13 +273,14 @@ export async function submitInquiry(siteSlug: string, data: InquirySubmission) {
     throw new Error("Please check the box confirming you've read the notice above.");
   }
 
-  await pool.query(
+  const inserted = await pool.query(
     `INSERT INTO inquiries
        (site, parent_first, parent_last, phone, email,
         child1_first, child1_last, child1_birthday, child1_date_needed,
         child2_first, child2_last, child2_birthday, child2_date_needed,
         terms_agreed_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+     RETURNING id`,
     [
       site,
       data.parentFirst.trim(),
@@ -296,7 +297,10 @@ export async function submitInquiry(siteSlug: string, data: InquirySubmission) {
       data.child2DateNeeded || null,
     ]
   );
+  if (!inserted.rows.length) throw new Error("The inquiry was not saved.");
   revalidatePath("/dashboard/waitlist");
+  // The form requires this: an out-of-date page can get an empty reply with no error.
+  return { saved: true as const };
 }
 
 // The waitlist dashboard (/dashboard/waitlist) has no login — see middleware.ts.
